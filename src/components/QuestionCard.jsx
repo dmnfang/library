@@ -1,4 +1,5 @@
 import './QuestionCard.css'
+import { getSkitLines, hasBlank } from '../lib/skit'
 
 const TYPE_CONFIG = {
   Q: { label: 'Question', color: 'sage' },
@@ -59,26 +60,22 @@ function QuestionCard({ question, onEdit, onDuplicate }) {
       <div className="question-card-body">
         {question.type === 'S' ? (
           <div className="question-skit">
-            <div className="question-line">
-              <span className="question-line-label q">Q</span>
-              <span className="question-line-text">{formatText(question.question)}</span>
-            </div>
-            <div className="question-line">
-              <span className="question-line-label a">A</span>
-              <span className="question-line-text question-scaffold">{formatText(question.scaffold)}</span>
-            </div>
-            {question.question2 && (
-              <div className="question-line">
-                <span className="question-line-label q">Q</span>
-                <span className="question-line-text">{formatText(question.question2)}</span>
-              </div>
-            )}
-            {question.scaffold2 && (
-              <div className="question-line">
-                <span className="question-line-label a">A</span>
-                <span className="question-line-text question-scaffold">{formatText(question.scaffold2)}</span>
-              </div>
-            )}
+            {(() => {
+              const order = []
+              return getSkitLines(question).map((line, i) => {
+                const speaker = (line.speaker || '').trim().toUpperCase() || '?'
+                if (!order.includes(speaker)) order.push(speaker)
+                const first = order.indexOf(speaker) === 0
+                return (
+                  <div key={i} className="question-line">
+                    <span className={`question-line-label ${first ? 'q' : 'a'}`}>{speaker}</span>
+                    <span className={`question-line-text ${hasBlank(line.text) ? 'question-scaffold' : ''}`}>
+                      {formatText(line.text)}
+                    </span>
+                  </div>
+                )
+              })
+            })()}
           </div>
         ) : (
           <div className="question-qa">

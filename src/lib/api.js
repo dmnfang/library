@@ -225,6 +225,7 @@ export async function duplicateQuestion(question, position) {
       answer: question.answer,
       question2: question.question2,
       scaffold2: question.scaffold2,
+      ...(question.lines ? { lines: question.lines } : {}),
       image_url: question.image_url,
       helper_images: question.helper_images,
       position,

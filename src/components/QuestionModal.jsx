@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import './QuestionModal.css'
 import { fetchSources, fetchCategories, fetchCards } from '../lib/api'
+import { getSkitLines, nextSpeaker } from '../lib/skit'
 
 const TYPES = [
   { id: 'Q', label: 'Question' },
@@ -18,8 +19,7 @@ function QuestionModal({ question, onSave, onDelete, onClose }) {
   const [question1, setQuestion1] = useState('')
   const [scaffold1, setScaffold1] = useState('')
   const [answer, setAnswer] = useState('')
-  const [question2, setQuestion2] = useState('')
-  const [scaffold2, setScaffold2] = useState('')
+  const [lines, setLines] = useState([{ speaker: 'A', text: '' }, { speaker: 'B', text: '' }])
   const [saving, setSaving] = useState(false)
 
   const [sources, setSources] = useState([])
@@ -39,8 +39,8 @@ function QuestionModal({ question, onSave, onDelete, onClose }) {
       setQuestion1(question.question || '')
       setScaffold1(question.scaffold || '')
       setAnswer(question.answer || '')
-      setQuestion2(question.question2 || '')
-      setScaffold2(question.scaffold2 || '')
+      const skitLines = getSkitLines(question)
+      setLines(skitLines.length > 0 ? skitLines : [{ speaker: 'A', text: '' }, { speaker: 'B', text: '' }])
       setSelectedImages(question.helper_images ? JSON.parse(question.helper_images) : Array(8).fill(null))
     } else {
       setType('Q')
@@ -48,8 +48,7 @@ function QuestionModal({ question, onSave, onDelete, onClose }) {
       setQuestion1('')
       setScaffold1('')
       setAnswer('')
-      setQuestion2('')
-      setScaffold2('')
+      setLines([{ speaker: 'A', text: '' }, { speaker: 'B', text: '' }])
       setSelectedImages(Array(8).fill(null))
     }
   }, [question])
@@ -91,21 +90,62 @@ function QuestionModal({ question, onSave, onDelete, onClose }) {
     setSelectedImages(prev => prev.map((s, i) => i === slotIndex ? null : s))
   }
 
+  // ── Skit lines ──
+  const updateLine = (index, field, value) => {
+    setLines(prev => prev.map((l, i) => i === index ? { ...l, [field]: value } : l))
+  }
+  const addLine = () => {
+    setLines(prev => [...prev, { speaker: nextSpeaker(prev), text: '' }])
+  }
+  const removeLine = (index) => {
+    setLines(prev => prev.length > 1 ? prev.filter((_, i) => i !== index) : prev)
+  }
+  const chooseType = (id) => {
+    // Switching a filled-in question over to a skit: carry its two lines across
+    if (id === 'S' && type !== 'S' && lines.every(l => !l.text.trim()) && (question1.trim() || scaffold1.trim())) {
+      setLines([{ speaker: 'A', text: question1 }, { speaker: 'B', text: scaffold1 }])
+    }
+    setType(id)
+  }
+
+  const cleanedLines = lines
+    .map(l => ({ speaker: (l.speaker || '').trim().toUpperCase() || '?', text: l.text }))
+    .filter(l => l.text.trim() !== '')
+
+  const canSave = type === 'S' ? cleanedLines.length > 0 : !!question1.trim()
+
   const handleSave = async () => {
-    if (!question1.trim()) return
+    if (!canSave) return
     setSaving(true)
     try {
-      await onSave({
-        type,
-        pair,
-        question: question1,
-        scaffold: scaffold1,
-        answer: answer || null,
-        question2: type === 'S' ? question2 : null,
-        scaffold2: type === 'S' ? scaffold2 : null,
-        image_url: null,
-        helper_images: JSON.stringify(selectedImages),
-      })
+      if (type === 'S') {
+        await onSave({
+          type,
+          pair,
+          lines: cleanedLines,
+          // The first four lines are also copied into the old columns, so anything
+          // that still reads the old format keeps working.
+          question: cleanedLines[0]?.text ?? '',
+          scaffold: cleanedLines[1]?.text ?? '',
+          question2: cleanedLines[2]?.text ?? null,
+          scaffold2: cleanedLines[3]?.text ?? null,
+          answer: null,
+          image_url: null,
+          helper_images: JSON.stringify(selectedImages),
+        })
+      } else {
+        await onSave({
+          type,
+          pair,
+          question: question1,
+          scaffold: scaffold1,
+          answer: answer || null,
+          question2: null,
+          scaffold2: null,
+          image_url: null,
+          helper_images: JSON.stringify(selectedImages),
+        })
+      }
     } finally {
       setSaving(false)
     }
@@ -133,7 +173,7 @@ function QuestionModal({ question, onSave, onDelete, onClose }) {
                   <button
                     key={t.id}
                     className={`question-modal-toggle-btn ${type === t.id ? 'active' : ''}`}
-                    onClick={() => setType(t.id)}
+                    onClick={() => chooseType(t.id)}
                   >
                     {t.label}
                   </button>
@@ -156,80 +196,85 @@ function QuestionModal({ question, onSave, onDelete, onClose }) {
             </div>
           </div>
 
-          {/* Question 1 */}
-          <div className="form-field">
-            <label className="form-label">{type === 'S' ? 'Question 1' : 'Question'}</label>
-            <textarea
-              className="form-textarea"
-              placeholder="e.g. How's the weather?"
-              value={question1}
-              onChange={e => setQuestion1(e.target.value)}
-              rows={2}
-              autoFocus
-            />
-          </div>
-
-          {/* Scaffold + Answer side by side for Question type */}
           {type === 'Q' ? (
-            <div className="question-modal-toggles-row">
-              <div className="form-field" style={{ flex: 1 }}>
-                <label className="form-label">Answer scaffold</label>
-                <textarea
-                  className="form-textarea"
-                  placeholder="e.g. It's ..."
-                  value={scaffold1}
-                  onChange={e => setScaffold1(e.target.value)}
-                  rows={2}
-                />
-              </div>
-              <div className="form-field" style={{ flex: 1 }}>
-                <label className="form-label">Answer <span style={{ color: 'var(--color-text-tertiary)', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>(optional)</span></label>
-                <textarea
-                  className="form-textarea"
-                  placeholder="e.g. It's sunny."
-                  value={answer}
-                  onChange={e => setAnswer(e.target.value)}
-                  rows={2}
-                />
-              </div>
-            </div>
-          ) : (
-            <div className="form-field">
-              <label className="form-label">Answer scaffold 1</label>
-              <textarea
-                className="form-textarea"
-                placeholder="e.g. I want to go to ..."
-                value={scaffold1}
-                onChange={e => setScaffold1(e.target.value)}
-                rows={2}
-              />
-            </div>
-          )}
-
-          {/* Skit — Question 2 + Scaffold 2 */}
-          {type === 'S' && (
             <>
+              {/* Question */}
               <div className="form-field">
-                <label className="form-label">Question 2</label>
+                <label className="form-label">Question</label>
                 <textarea
                   className="form-textarea"
-                  placeholder="e.g. Why do you want to go there?"
-                  value={question2}
-                  onChange={e => setQuestion2(e.target.value)}
+                  placeholder="e.g. How's the weather?"
+                  value={question1}
+                  onChange={e => setQuestion1(e.target.value)}
                   rows={2}
+                  autoFocus
                 />
               </div>
-              <div className="form-field">
-                <label className="form-label">Answer scaffold 2</label>
-                <textarea
-                  className="form-textarea"
-                  placeholder="e.g. I want to ..."
-                  value={scaffold2}
-                  onChange={e => setScaffold2(e.target.value)}
-                  rows={2}
-                />
+
+              {/* Scaffold + Answer side by side */}
+              <div className="question-modal-toggles-row">
+                <div className="form-field" style={{ flex: 1 }}>
+                  <label className="form-label">Answer scaffold</label>
+                  <textarea
+                    className="form-textarea"
+                    placeholder="e.g. It's ..."
+                    value={scaffold1}
+                    onChange={e => setScaffold1(e.target.value)}
+                    rows={2}
+                  />
+                </div>
+                <div className="form-field" style={{ flex: 1 }}>
+                  <label className="form-label">Answer <span style={{ color: 'var(--color-text-tertiary)', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>(optional)</span></label>
+                  <textarea
+                    className="form-textarea"
+                    placeholder="e.g. It's sunny."
+                    value={answer}
+                    onChange={e => setAnswer(e.target.value)}
+                    rows={2}
+                  />
+                </div>
               </div>
             </>
+          ) : (
+            /* Skit: any number of lines, any speakers */
+            <div className="form-field">
+              <label className="form-label">Lines</label>
+              <div className="skit-editor">
+                {lines.map((line, i) => (
+                  <div key={i} className="skit-editor-row">
+                    <input
+                      className="form-input skit-editor-speaker"
+                      value={line.speaker}
+                      onChange={e => updateLine(i, 'speaker', e.target.value)}
+                      maxLength={3}
+                      placeholder="A"
+                      aria-label={`Speaker for line ${i + 1}`}
+                    />
+                    <textarea
+                      className="form-textarea skit-editor-text"
+                      placeholder={i === 0 ? "e.g. What do you want?" : i === 1 ? "e.g. I want ... please." : ''}
+                      value={line.text}
+                      onChange={e => updateLine(i, 'text', e.target.value)}
+                      rows={1}
+                      autoFocus={i === 0 && !isEditing}
+                      aria-label={`Line ${i + 1}`}
+                    />
+                    <button
+                      className="btn-icon-only btn-md"
+                      onClick={() => removeLine(i)}
+                      disabled={lines.length <= 1}
+                      aria-label={`Remove line ${i + 1}`}
+                    >
+                      <i className="ti ti-x" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button className="btn btn-secondary btn-md skit-editor-add" onClick={addLine}>
+                <i className="ti ti-plus" style={{ fontSize: '16px' }} />
+                Add line
+              </button>
+            </div>
           )}
 
           {/* Image picker */}
@@ -323,7 +368,7 @@ function QuestionModal({ question, onSave, onDelete, onClose }) {
           <button
             className="btn btn-primary btn-md"
             onClick={handleSave}
-            disabled={!question1.trim() || saving}
+            disabled={!canSave || saving}
           >
             {saving ? 'Saving...' : isEditing ? 'Save' : 'Add question'}
           </button>
